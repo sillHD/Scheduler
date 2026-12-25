@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f4f1e8">
+    <meta name="description" content="Organiza y consulta los turnos semanales de la panadería.">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/layout.css">
+    <title>Miga · Turnos</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Miga Turnos, inicio">
+          <span class="brand-mark" aria-hidden="true">m</span>
+          <span><strong>miga</strong><small>TURNOS DE EQUIPO</small></span>
+        </a>
+        <div class="account-control">
+          <span class="account-caption">VISTA DE DEMOSTRACIÓN</span>
+          <label class="sr-only" for="profile-select">Cambiar perfil</label>
+          <select id="profile-select" aria-label="Cambiar perfil de demostración">
+            <option value="user-owner">Administración · María</option>
+            <option value="user-emp-laura">Laura Torres</option>
+            <option value="user-emp-carlos">Carlos Ramírez</option>
+            <option value="user-emp-pedro">Pedro Salas</option>
+            <option value="user-emp-valentina">Valentina Ruiz</option>
+          </select>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1">
+        <section class="page-heading" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow" id="greeting">HORARIO DEL EQUIPO</p>
+            <h1 id="page-title">Semana a la vista<span class="heading-period" id="heading-period"></span></h1>
+          </div>
+          <div class="week-control" aria-label="Cambiar semana">
+            <button class="icon-button" id="previous-week" type="button" aria-label="Semana anterior">←</button>
+            <span id="week-label" aria-live="polite"></span>
+            <button class="icon-button" id="next-week" type="button" aria-label="Semana siguiente">→</button>
+          </div>
+        </section>
+
+        <section class="toolbar" aria-label="Estado de la programación">
+          <div class="status-wrap">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="schedule-status">Borrador</span>
+            <span class="status-note" id="status-note">Solo visible para administración</span>
+          </div>
+          <button class="primary-button" id="publish-button" type="button">Publicar semana <span aria-hidden="true">↗</span></button>
+        </section>
+
+        <section class="summary-strip" id="summary-strip" aria-label="Resumen semanal"></section>
+        <section class="schedule-section" aria-labelledby="schedule-title">
+          <div class="section-heading"><div><h2 id="schedule-title">Turnos por persona</h2><p>Toca un espacio libre para asignar un turno.</p></div><span class="timezone-note">Hora de Bogotá · UTC−5</span></div>
+          <div id="schedule-content" aria-live="polite"></div>
+        </section>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </main>
+
+      <footer><span>miga turnos</span><span>Una semana clara para todo el equipo.</span></footer>
+    </div>
+
+    <dialog id="assignment-dialog" aria-labelledby="dialog-title">
+      <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="Cerrar" value="cancel">×</button></form>
+      <p class="eyebrow">NUEVA ASIGNACIÓN</p>
+      <h2 id="dialog-title">Añadir un turno</h2>
+      <p class="dialog-date" id="dialog-date"></p>
+      <form id="assignment-form">
+        <input type="hidden" id="assignment-date">
+        <label for="employee-select">Persona</label>
+        <select id="employee-select" required></select>
+        <fieldset class="shift-options"><legend>Tipo de turno</legend>
+          <label class="shift-option"><input type="radio" name="shiftType" value="manana" checked><span><b>Mañana</b><small>07:00–14:00</small></span></label>
+          <label class="shift-option"><input type="radio" name="shiftType" value="tarde"><span><b>Tarde</b><small>14:00–22:00</small></span></label>
+          <label class="shift-option"><input type="radio" name="shiftType" value="refuerzo"><span><b>Refuerzo</b><small>16:00–22:00</small></span></label>
+        </fieldset>
+        <p class="inline-error" id="form-error" role="alert"></p>
+        <button class="primary-button form-submit" type="submit">Guardar turno</button>
+      </form>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
