@@ -1,41 +1,24 @@
 # API Contracts
 
-All API requests and responses use JSON. The local demo uses an `HttpOnly`, `SameSite=Lax` session cookie. Production authentication and CSRF strategy are not implemented.
+Browser requests use JSON and a same-origin session cookie. In production, send the configured origin on writes. Error bodies have the form `{"error":"Spanish explanation"}`.
 
-## `GET /api/session`
+| Method and path | Request | Access and response |
+| --- | --- | --- |
+| GET `/api/session` | — | Current user or null, assistant and provider flags, and fictional profiles in demo mode |
+| POST `/api/session` | `{login,password}` or demo `{userId}` | Creates a session and returns the resolved user |
+| DELETE `/api/session` | — | Revokes the current session and clears the cookie |
+| POST `/api/activate` | `{code,password}` | Consumes an employee invitation and sets a password |
+| GET `/api/schedule?weekStart=YYYY-MM-DD` | Optional Monday date | Owners see draft state, totals in minutes and assignment versions. Employees see their own published snapshot and next published shift |
+| POST `/api/assignments` | `{employeeId,date,shiftType,start?,end?}` | Owner. Returns 201 with the saved draft assignment |
+| PATCH `/api/assignments/:id` | `{version,employeeId?,date?,shiftType?,start?,end?}` | Owner. Retains omitted values except times reset to defaults when changing the template |
+| DELETE `/api/assignments/:id` | `{version}` | Owner. Removes the assignment from the draft |
+| POST `/api/schedules/publish` | `{weekStart,revision}` | Owner. Publishes the matching draft revision atomically |
+| GET / POST `/api/employees` | POST `{name,role,active?}` | Owner. Lists or adds employees |
+| PATCH `/api/employees/:id` | `{name?,role?,active?}` | Owner. Updates the employee record |
+| POST `/api/employees/:id/invite` | `{login}` | Owner in real mode. Returns a private, expiring activation code |
+| GET `/api/audit` | — | Owner. The 100 most recent audit entries |
+| POST `/api/assistant` | `{text}` | Signed-in user. Returns Spanish text and sometimes a pending confirmation ID |
+| POST `/api/messaging/link` | — | Signed-in user with WhatsApp enabled. Issues a provider-specific code |
+| GET / POST `/api/webhooks/whatsapp` | Meta challenge or signed event envelope | Meta Cloud API. Text events for the configured phone number are acknowledged after processing |
 
-Returns `{ "user": null }` or the current demo identity: `{ id, name, role, employeeId }`.
-
-## `POST /api/session`
-
-Demo-only sign-in. Body: `{ "userId": "user-owner" }` or one of the seeded fictional employee IDs. Returns the identity and sets the session cookie.
-
-## `DELETE /api/session`
-
-Revokes the current demo session and clears its cookie.
-
-## `GET /api/employees`
-
-Owner only. Returns active employees with display fields. Employee sessions receive `403`.
-
-## `GET /api/schedule?weekStart=YYYY-MM-DD`
-
-Requires a session. `weekStart` must be a Monday. Owners receive the full schedule and its `draft` / `published` state. Employees receive only their own assignments when published; otherwise the response status is `unpublished` and `assignments` is empty.
-
-Response fields: `weekStart`, `status`, `publishedAt`, `employees`, `assignments`, and `shifts`. Assignment fields include `id`, `employeeId`, `date`, `shiftType`, `start`, `end`, `employeeName`, `initials`, and `color`.
-
-## `POST /api/assignments`
-
-Owner only. Body: `{ "employeeId": "emp-laura", "date": "YYYY-MM-DD", "shiftType": "manana" }`. The server copies the selected default template into the assignment. Returns `201` with the assignment and `scheduleStatus: "draft"`. Invalid input returns `400`; detected collision returns `409`. Creating a shift in a published week reopens it as draft.
-
-## `POST /api/schedules/publish`
-
-Owner only. Body: `{ "weekStart": "YYYY-MM-DD" }`. Returns `{ "weekStart", "status": "published" }`. Repeating publication is safe and does not create a second schedule row.
-
-## Error shape
-
-Errors return `{ "error": "Spanish explanation" }` with a suitable HTTP status. Expected statuses include `400` invalid input, `401` missing session, `403` role denied, `404` unknown resource, `409` conflict, and `500` unexpected failure.
-
-## Planned operation contracts
-
-Milestone 2 will add `PATCH /api/assignments/:id` and `DELETE /api/assignments/:id`. Milestone 3 will add a service-level `previewOperation` and `confirmOperation` contract. Confirmation will include a unique `confirmationId` and expected assignment version so stale previews fail and duplicate submissions return the original result. These routes are not implemented in milestone 1.
+The API uses `200` or `201` on success, `400` for invalid fields, `401` for missing authentication, `403` for denial, `404` for missing resources, `409` for overlap or stale state, and `429` for temporary rate limits. Draft changes to a published week keep its employee snapshot intact until publication.

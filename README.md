@@ -1,60 +1,35 @@
 # Miga Turnos
 
-Miga Turnos is a mobile-first scheduling PWA for a bakery team. The project is being built in milestones. This first vertical slice lets an owner review the week, assign a standard shift, publish the schedule, and lets an employee see only their published personal schedule.
+Miga Turnos is a Spanish scheduling PWA for small bakeries. Owners plan and publish weekly shifts. Employees see their published schedules and next shift. A scheduling assistant can query the same data and propose changes through the web app or WhatsApp.
 
-## Current milestone
+## Run the fictional demo
 
-Implemented:
-
-- Spanish owner and employee views with fictional demo users.
-- Weekly schedule navigation using `America/Bogota` dates.
-- Assignment of the `Mañana`, `Tarde`, and `Refuerzo` shift templates.
-- Draft and published states; publishing makes assignments visible to employees.
-- Server-enforced owner-only assignment and publish operations.
-- Persistent SQLite storage, demo sessions, and audit records for assignment creation and publication.
-- Responsive employee-by-day schedule cards and a PWA shell.
-
-Not implemented yet:
-
-- Real sign-in, employee administration, editing/removing shifts, custom assignment hours, overlap handling across custom hours, and comprehensive audit history UI.
-- The natural language agent, n8n workflows, Telegram or WhatsApp integration, confirmation/idempotency lifecycle, and production deployment.
-- Employee access from a real identity provider. The profile selector is a local demo authentication shortcut.
-
-## Local setup
-
-Requirements: Node.js 24 or newer. There are no npm dependencies.
+Requires Node.js 24 or newer. There are no npm dependencies.
 
 ```sh
 cp .env.example .env
 npm start
 ```
 
-Open `http://localhost:3000`. The server creates `data/scheduling.sqlite` and seeds the current Bogotá week with fictional employees. To reset the local demo, stop the server and remove that database file. The default server binds to `0.0.0.0`; set `HOST=127.0.0.1` in `.env` for a local-only run.
+Open [localhost:3000](http://localhost:3000). In the demo, choose Administración, add or edit a shift, publish the week, and switch to that employee. The Asistente button opens a simulated Spanish chat. For example, ask “Asigna a Carlos el viernes en refuerzo”. The assistant shows the actual date and times before asking for confirmation.
 
-Choose a profile from the selector in the top bar. As Administración, tap an empty day, assign a shift, and publish the week. Switch to that employee to see the published shift. The sample profile selector is for local demonstration only and must be replaced with real authentication before deployment.
+```sh
+npm test
+```
 
-## Project map
+## Status
 
-- `server.mjs`: HTTP API, demo sessions, permission checks, SQLite schema, seed data, and static files.
-- `index.html`, `app.js`, `styles.css`: Spanish PWA interface.
-- `manifest.webmanifest`, `service-worker.js`, `icon.svg`: installable application shell.
-- `docs/`: product requirements, architecture, API, agent design, setup, testing, and case study.
-- `.env.example`: placeholders for planned integrations; no credentials are required for the demo.
-
-## Verification
-
-Run `npm test` for the automated API integration checks. The suite covers the owner assignment → publish → employee view flow and owner-only mutation permission. It does not claim labor-law compliance or production security readiness.
-
-## Architecture decision
-
-The first slice uses Node.js 24 built-in HTTP and SQLite APIs with a small, dependency-free browser client. This keeps the demo easy to run and provides persistent data plus one backend boundary for future app and bot operations. See [Architecture and data model](docs/architecture.md) for trade-offs and the planned agent boundary.
+- **Implemented and tested locally.** Weekly draft and publication snapshots, shift edits and removal, custom hours, overlap checks, totals, employee management, invited accounts, role enforcement, audit history, and PWA shell.
+- **Simulated locally.** Fictional profile switching and a scripted Spanish interpreter. App, assistant, confirmations and database operations still run through the real backend.
+- **Available with configuration.** Import the n8n workflow for DeepSeek via OpenRouter, then configure the signed WhatsApp Cloud API webhook. Integration fixtures cover both boundaries. Live Meta and OpenRouter accounts were not used.
+- **Initial release scope.** Manual scheduling and assistant requests. Overlap checks are scheduling rules. They do not assess labor compliance.
 
 ## Documentation
 
-- [Product requirements and acceptance criteria](docs/product-requirements.md)
+- [Product requirements and milestones](docs/product-requirements.md)
 - [Architecture and data model](docs/architecture.md)
 - [API contracts](docs/api-contracts.md)
-- [Agent tools and confirmation lifecycle](docs/agent-design.md)
-- [Local setup and deployment guide](docs/setup-and-deployment.md)
+- [Assistant behavior and safeguards](docs/agent-design.md)
+- [Setup, WhatsApp and deployment](docs/setup-and-deployment.md)
 - [Testing and agent evaluation](docs/testing-and-evaluation.md)
 - [Portfolio case study](docs/case-study.md)

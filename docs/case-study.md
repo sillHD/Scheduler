@@ -1,25 +1,7 @@
-# Portfolio Case Study: Miga Turnos
+# Portfolio Case Study
 
-## Problem
+A bakery owner needs to plan a roster from a phone. Employees need reliable access to the last schedule the owner published. Miga Turnos lets the owner change a draft without disrupting the published roster, then explicitly publish a new version.
 
-A small bakery needs a weekly schedule that an owner can prepare quickly and employees can check on a phone. A future Spanish-language assistant should reduce the friction of common schedule questions and changes without bypassing application permissions.
+The project began with a complete assignment-to-publication flow. The next increment added editing, employee administration, accounts and snapshots. The Spanish assistant reused the same service and permissions. Exact previews and stored confirmations kept model interpretation separate from mutation. WhatsApp was selected for the messaging channel. The local demo uses fictional profiles and a fixture interpreter so a reviewer can try the workflow without credentials.
 
-## Product direction
-
-The interface centers the weekly team schedule, uses explicit draft and published states, and makes an employee’s next shift the first thing shown in their personal view. The app and future messaging assistant are designed to share backend operations.
-
-## Technical decisions
-
-The first slice uses Node.js 24, built-in SQLite, and a small PWA client. This kept local setup dependency-free while providing a persistent backend boundary for manual scheduling. The architecture reserves n8n and DeepSeek via OpenRouter for later interpretation and orchestration; model output will never carry authorization.
-
-## Current implementation
-
-The owner-to-employee vertical slice is implemented with fictional seed data, role checks, persistent schedules, publication state, and a basic audit log. The demo profile selector is explicitly a local authentication mock.
-
-## Next milestones
-
-Add edit/remove/custom time validation and complete auditing; then introduce shared agent operations with preview/confirm protections; select Telegram or WhatsApp only when messaging integration is needed; replace demo identity and prepare production deployment.
-
-## Evidence
-
-The project reports only checks executed against the current implementation. It does not claim usability study results, production readiness, measured AI accuracy, or labor-law compliance.
+The automated suite exercises scheduling, account security, Bogotá date boundaries, the confirmation lifecycle and simulated integrations. The live Meta and OpenRouter deployment is a configuration step. No usability study, business impact estimate, live model accuracy, or labor compliance assessment is claimed.

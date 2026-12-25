@@ -1,195 +1,375 @@
-const profileSelect = document.querySelector('#profile-select');
-const scheduleContent = document.querySelector('#schedule-content');
-const weekLabel = document.querySelector('#week-label');
-const headingPeriod = document.querySelector('#heading-period');
-const statusWrap = document.querySelector('.status-wrap');
-const statusText = document.querySelector('#schedule-status');
-const statusNote = document.querySelector('#status-note');
-const publishButton = document.querySelector('#publish-button');
-const summaryStrip = document.querySelector('#summary-strip');
-const dialog = document.querySelector('#assignment-dialog');
-const assignmentForm = document.querySelector('#assignment-form');
-const employeeSelect = document.querySelector('#employee-select');
-const formError = document.querySelector('#form-error');
-const toast = document.querySelector('#toast');
-const shiftNames = { manana: 'Mañana', tarde: 'Tarde', refuerzo: 'Refuerzo' };
-const monthNames = new Intl.DateTimeFormat('es-CO', { month: 'long', timeZone: 'America/Bogota' });
-const longDate = new Intl.DateTimeFormat('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
-const shortDate = new Intl.DateTimeFormat('es-CO', { weekday: 'short', day: 'numeric', timeZone: 'America/Bogota' });
+const $ = (selector) => document.querySelector(selector);
+const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' });
+const localDate = (date, options) => new Intl.DateTimeFormat('es-CO', { ...options, timeZone: 'America/Bogota' })
+  .format(new Date(date + 'T12:00:00Z'));
+const shortDay = (date) => localDate(date, { weekday: 'short', day: 'numeric' });
+const fullDay = (date) => localDate(date, { dateStyle: 'full' });
+const month = (date) => localDate(date, { month: 'long', year: 'numeric' });
 const dateOnly = (date) => date.toISOString().slice(0, 10);
-const fromDate = (value) => new Date(`${value}T12:00:00-05:00`);
-let user = null;
-let schedule = null;
-const bogotaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
-let currentWeek = monday(bogotaToday);
+const text = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+));
+const minuteOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const duration = (minutes) => Math.floor(minutes / 60) + ' h' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
+const elapsed = (shift) => duration(minuteOf(shift.end) - minuteOf(shift.start));
+const formValues = (form) => Object.fromEntries(new FormData(form));
+
+let currentWeek = addDays(dateFormat.format(new Date()), -((new Date(dateFormat.format(new Date()) + 'T12:00:00Z').getUTCDay() + 6) % 7));
+let user;
+let settings;
+let schedule;
+let loadVersion = 0;
+let activeAssignment;
+let activeEmployee;
 let toastTimer;
 
-function monday(value) {
-  const date = fromDate(value);
-  const weekday = date.getUTCDay();
-  date.setUTCDate(date.getUTCDate() - ((weekday + 6) % 7));
-  return dateOnly(date);
-}
 function addDays(value, count) {
-  const date = fromDate(value);
+  const date = new Date(value + 'T12:00:00Z');
   date.setUTCDate(date.getUTCDate() + count);
   return dateOnly(date);
 }
-function dateText(value, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
-  return new Intl.DateTimeFormat('es-CO', { ...options, timeZone: 'America/Bogota' }).format(fromDate(value));
-}
-function cap(value) { return value.charAt(0).toLocaleUpperCase('es-CO') + value.slice(1); }
-function hoursBetween(start, end) {
-  const [sh, sm] = start.split(':').map(Number);
-  const [eh, em] = end.split(':').map(Number);
-  return (eh * 60 + em - sh * 60 - sm) / 60;
-}
-async function request(path, options = {}) {
-  const response = await fetch(path, { credentials: 'same-origin', ...options, headers: { 'content-type': 'application/json', ...(options.headers || {}) } });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || 'No se pudo completar la operación.');
-  return payload;
-}
-function showToast(message) {
-  toast.textContent = message;
-  toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
-}
-function labelWeek() {
-  const end = addDays(currentWeek, 6);
-  weekLabel.textContent = `${cap(dateText(currentWeek, { day: 'numeric', month: 'short' }))} – ${cap(dateText(end, { day: 'numeric', month: 'short', year: 'numeric' }))}`;
-  headingPeriod.textContent = `${cap(monthNames.format(fromDate(currentWeek)))} ${fromDate(currentWeek).getUTCFullYear()}`;
-}
-function renderStatus() {
-  const isAdmin = user.role === 'owner';
-  const published = schedule.status === 'published';
-  statusWrap.classList.toggle('is-published', published);
-  statusText.textContent = published ? 'Publicado' : (isAdmin ? 'Borrador' : 'Sin publicar');
-  statusNote.textContent = isAdmin
-    ? (published ? 'Visible para el equipo' : 'Solo visible para administración')
-    : (published ? 'Este es tu horario confirmado' : 'Administración aún no publica esta semana');
-  publishButton.hidden = !isAdmin;
-  publishButton.disabled = published;
-  publishButton.innerHTML = published ? 'Semana publicada <span aria-hidden="true">✓</span>' : 'Publicar semana <span aria-hidden="true">↗</span>';
-}
-function renderSummary() {
-  const shiftsByEmployee = new Map();
-  let totalHours = 0;
-  for (const assignment of schedule.assignments) {
-    const duration = hoursBetween(assignment.start, assignment.end);
-    totalHours += duration;
-    shiftsByEmployee.set(assignment.employeeId, (shiftsByEmployee.get(assignment.employeeId) || 0) + duration);
+
+async function request(path, method = 'GET', data) {
+  try {
+    const response = await fetch(path, {
+      method, cache: 'no-store',
+      ...(data ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {})
+    });
+    const payload = await response.json();
+    if (!response.ok) throw Object.assign(new Error(payload.error), { status: response.status });
+    return payload;
+  } catch (error) {
+    if (!error.status) throw new Error('No hay conexión con Miga Turnos. Inténtalo de nuevo.');
+    throw error;
   }
-  const peopleCount = shiftsByEmployee.size;
-  summaryStrip.innerHTML = `
-    <div class="summary-item"><span class="summary-icon" aria-hidden="true">◷</span><span><b>${totalHours} h</b><small>Horas asignadas</small></span></div>
-    <div class="summary-item"><span class="summary-icon" aria-hidden="true">▦</span><span><b>${schedule.assignments.length}</b><small>Turnos esta semana</small></span></div>
-    <div class="summary-item"><span class="summary-icon" aria-hidden="true">♙</span><span><b>${peopleCount}</b><small>Personas con turno</small></span></div>`;
 }
+
+function toast(message) {
+  const target = $('#toast');
+  target.textContent = message;
+  target.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => target.classList.remove('show'), 4000);
+}
+
+function render() {
+  const owner = user.role === 'owner';
+  const published = schedule.status === 'published';
+  $('#week-label').textContent = shortDay(currentWeek) + ' – ' + shortDay(addDays(currentWeek, 6));
+  $('#heading-period').textContent = month(currentWeek);
+  $('#page-title').firstChild.textContent = owner ? 'Horario semanal' : 'Tu horario';
+  $('#greeting').textContent = owner ? 'HORARIO DEL EQUIPO' : user.name;
+  $('#schedule-status').textContent = published ? 'Publicado' : (owner ? 'Borrador' : 'Sin publicar');
+  $('.status-wrap').classList.toggle('is-published', published);
+  $('#status-note').textContent = owner
+    ? (published ? 'Visible para el equipo' : (schedule.publishedAt ? 'El equipo ve la última versión publicada' : 'Pendiente de publicación'))
+    : (published ? 'Última versión publicada' : 'Pendiente de publicación');
+  $('#publish-button').hidden = !owner || published;
+  $('#publish-button').disabled = false;
+  $('#summary-strip').hidden = !owner;
+  $('#schedule-title').textContent = owner ? 'Turnos por persona' : 'Tus turnos';
+  $('.section-heading p').textContent = owner ? 'Selecciona un turno para editarlo o usa + para añadir uno.' : '';
+  if (owner) renderOwner();
+  else renderEmployee();
+}
+
 function renderOwner() {
-  document.querySelector('#page-title').firstChild.textContent = 'Semana a la vista';
-  document.querySelector('#greeting').textContent = 'HORARIO DEL EQUIPO';
-  document.querySelector('.section-heading h2').textContent = 'Turnos por persona';
   const days = Array.from({ length: 7 }, (_, index) => addDays(currentWeek, index));
-  const header = `<div class="schedule-head"><span>PERSONA</span>${days.map((day) => `<span>${cap(shortDate.format(fromDate(day)))}</span>`).join('')}</div>`;
+  const weekHeaders = days.map((day) => '<span>' + shortDay(day) + '</span>').join('');
+  const total = Object.values(schedule.totals).reduce((sum, value) => sum + value, 0);
+  $('#summary-strip').innerHTML = '<div><b>' + duration(total) + '</b><small>Total de horas</small></div>' +
+    '<div><b>' + schedule.assignments.length + '</b><small>Turnos</small></div>' +
+    '<div><b>' + Object.keys(schedule.totals).length + '</b><small>Personas con turno</small></div>';
   const rows = schedule.employees.map((employee) => {
     const slots = days.map((day) => {
-      const assignments = schedule.assignments.filter((item) => item.employeeId === employee.id && item.date === day).sort((a, b) => a.start.localeCompare(b.start));
-      const humanDate = cap(dateText(day));
-      const assignmentItems = assignments.map((assignment) => `<div class="shift-pill ${assignment.shiftType}" aria-label="${shiftNames[assignment.shiftType]}, ${assignment.start} a ${assignment.end}"><strong>${shiftNames[assignment.shiftType]}</strong><small>${assignment.start}–${assignment.end}</small></div>`).join('');
-      return `<div class="day-slot"><span class="employee-mobile-date"><span>${cap(shortDate.format(fromDate(day)))}</span><span>${day.slice(8)}</span></span><div class="shift-stack">${assignmentItems}<button class="empty-slot ${assignments.length ? 'add-another' : ''}" type="button" data-employee="${employee.id}" data-date="${day}" aria-label="Asignar turno a ${employee.name} el ${humanDate}">+</button></div></div>`;
+      const shifts = schedule.assignments.filter((item) => item.employeeId === employee.id && item.date === day);
+      const cards = shifts.map((shift) =>
+        '<button type="button" class="shift-pill ' + text(shift.shiftType) + '" data-edit="' + text(shift.id) +
+        '" aria-label="' + text('Editar turno de ' + employee.name + ', ' + fullDay(day) + ', ' + shift.start + ' a ' + shift.end) +
+        '"><strong>' + text(schedule.shifts[shift.shiftType]?.label ?? 'Personalizado') +
+        '</strong><small>' + shift.start + '–' + shift.end + '</small></button>').join('');
+      const add = employee.active ? '<button type="button" class="empty-slot" data-employee="' + text(employee.id) +
+        '" data-date="' + day + '" aria-label="' + text('Asignar turno a ' + employee.name + ' el ' + fullDay(day)) + '">+</button>' : '';
+      return '<div class="day-slot"><span class="employee-mobile-date">' + shortDay(day) +
+        '</span><div class="shift-stack">' + cards + add + '</div></div>';
     }).join('');
-    return `<div class="employee-row"><div class="employee-name"><span class="avatar ${employee.color}">${employee.initials}</span><span>${employee.name}<small class="employee-role">${employee.role}</small></span></div>${slots}</div>`;
+    return '<div class="employee-row"><div class="employee-name"><span class="avatar ' + text(employee.color) +
+      '">' + text(employee.initials) + '</span><span>' + text(employee.name) + '<small>' +
+      text(employee.role) + ' · ' + duration(schedule.totals[employee.id] || 0) +
+      (employee.active ? '' : ' · Inactivo') + '</small></span></div>' + slots + '</div>';
   }).join('');
-  scheduleContent.innerHTML = rows
-    ? `<div class="schedule-grid">${header}${rows}</div>`
-    : '<div class="empty-state"><b>No hay personas activas</b>Agrega integrantes para empezar a organizar los turnos.</div>';
-  scheduleContent.querySelectorAll('.empty-slot').forEach((button) => button.addEventListener('click', () => openAssignment(button.dataset.employee, button.dataset.date)));
-  document.querySelector('.section-heading p').textContent = schedule.status === 'published'
-    ? 'La semana está publicada. Una nueva asignación la devolverá a borrador.'
-    : 'Toca un espacio libre para asignar un turno.';
+  $('#schedule-content').innerHTML = rows
+    ? '<div class="schedule-grid"><div class="schedule-head"><span>Persona</span>' + weekHeaders + '</div>' + rows + '</div>'
+    : '<div class="empty-state">Agrega personas desde Equipo para empezar.</div>';
 }
+
 function renderEmployee() {
-  document.querySelector('#page-title').firstChild.textContent = 'Tu semana';
-  document.querySelector('#greeting').textContent = `HOLA, ${user.name.split(' ')[0].toLocaleUpperCase('es-CO')}`;
-  const sorted = [...schedule.assignments].sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
-  const next = sorted.find((item) => item.date >= today);
+  const next = schedule.nextShift;
   const nextCard = next
-    ? `<article class="next-card"><div><p class="eyebrow">TU PRÓXIMO TURNO</p><h3>${cap(dateText(next.date))}</h3><p class="next-date">${shiftNames[next.shiftType]}</p></div><div><div class="next-time"><strong>${next.start}</strong><span>—</span><strong>${next.end}</strong></div><p class="next-duration">${hoursBetween(next.start, next.end)} horas de turno</p></div></article>`
-    : `<article class="next-card"><div><p class="eyebrow">TU PRÓXIMO TURNO</p><h3>${schedule.status === 'published' ? 'Día libre por ahora' : 'Horario por confirmar'}</h3><p class="next-date">${schedule.status === 'published' ? 'No tienes turnos próximos esta semana.' : 'Todavía no se ha publicado esta semana.'}</p></div><div class="next-time"><span>Revisa de nuevo más tarde</span></div></article>`;
-  const list = sorted.length
-    ? sorted.map((item) => `<div class="personal-item"><span><b>${cap(dateText(item.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b><small>${shiftNames[item.shiftType]} · ${hoursBetween(item.start, item.end)} horas</small></span><time>${item.start}–${item.end}</time></div>`).join('')
-    : '<div class="empty-state"><b>Sin turnos publicados</b>Cuando administración publique la semana, aparecerá aquí.</div>';
-  scheduleContent.innerHTML = `<div class="employee-view">${nextCard}<section class="personal-list"><h3>Tu horario publicado</h3>${list}</section></div>`;
-  document.querySelector('.section-heading h2').textContent = 'Tu horario';
-  document.querySelector('.section-heading p').textContent = schedule.status === 'published' ? 'Tus turnos confirmados para esta semana.' : 'Este horario se actualiza cuando administración lo publique.';
+    ? '<p class="eyebrow">PRÓXIMO TURNO</p><h3>' + fullDay(next.date) +
+      '</h3><p class="next-time">' + next.start + '–' + next.end + '</p><p>' + elapsed(next) + '</p>'
+    : '<p class="eyebrow">PRÓXIMO TURNO</p><h3>Sin turnos próximos publicados</h3>';
+  const list = schedule.assignments.map((shift) =>
+    '<li class="personal-item"><span><strong>' + fullDay(shift.date) + '</strong><small>' +
+    text(schedule.shifts[shift.shiftType]?.label ?? 'Personalizado') + ' · ' + elapsed(shift) +
+    '</small></span><span>' + shift.start + '–' + shift.end + '</span></li>').join('');
+  $('#schedule-content').innerHTML = '<div class="employee-view"><article class="next-card">' + nextCard +
+    '</article><section class="personal-list"><h3>Semana seleccionada</h3>' +
+    (list ? '<ul>' + list + '</ul>' : '<p>Sin turnos publicados para esta semana.</p>') + '</section></div>';
 }
-function render() {
-  if (!schedule || !user) return;
-  labelWeek();
-  renderStatus();
-  if (user.role === 'owner') {
-    renderSummary();
-    renderOwner();
-  } else {
-    summaryStrip.hidden = true;
-    renderEmployee();
-  }
-  if (user.role === 'owner') summaryStrip.hidden = false;
-}
+
 async function load() {
-  const data = await request(`/api/schedule?weekStart=${currentWeek}`);
+  const version = ++loadVersion;
+  const data = await request('/api/schedule?weekStart=' + currentWeek);
+  if (version !== loadVersion) return;
   schedule = data;
   render();
 }
-async function selectProfile() {
-  const result = await request('/api/session', { method: 'POST', body: JSON.stringify({ userId: profileSelect.value }) });
-  user = result.user;
-  await load();
-}
-function openAssignment(employeeId, date) {
-  employeeSelect.innerHTML = schedule.employees.map((employee) => `<option value="${employee.id}" ${employee.id === employeeId ? 'selected' : ''}>${employee.name} · ${employee.role}</option>`).join('');
-  document.querySelector('#assignment-date').value = date;
-  document.querySelector('#dialog-date').textContent = cap(dateText(date));
-  document.querySelector('#dialog-title').textContent = 'Añadir un turno';
-  formError.textContent = '';
-  assignmentForm.reset();
-  employeeSelect.value = employeeId;
-  dialog.showModal();
-}
-async function publish() {
-  publishButton.disabled = true;
-  try {
-    await request('/api/schedules/publish', { method: 'POST', body: JSON.stringify({ weekStart: currentWeek }) });
-    await load();
-    showToast('Semana publicada. El equipo ya puede consultarla.');
-  } catch (error) {
-    showToast(error.message);
-  } finally { publishButton.disabled = schedule?.status === 'published'; }
+
+async function showSession(sessionUser) {
+  user = sessionUser;
+  ++loadVersion;
+  schedule = null;
+  $('#chat-log').replaceChildren();
+  $('#whatsapp-link').hidden = true;
+  $('#whatsapp-code').textContent = '';
+  $('#access-panel').hidden = Boolean(user) || settings.demo;
+  $('#main').hidden = !user;
+  $('#logout').hidden = settings.demo || !user;
+  $('#open-team').hidden = user?.role !== 'owner';
+  $('#open-audit').hidden = user?.role !== 'owner';
+  $('#open-assistant').hidden = !user || !settings.assistantEnabled;
+  $('#link-whatsapp').hidden = !user || settings.provider !== 'whatsapp';
+  $('#mock-caption').hidden = !settings.assistantMock;
+  $('#schedule-content').replaceChildren();
+  if (user) await load();
 }
 
-profileSelect.addEventListener('change', () => selectProfile().catch((error) => showToast(error.message)));
-document.querySelector('#previous-week').addEventListener('click', () => { currentWeek = addDays(currentWeek, -7); load().catch((error) => showToast(error.message)); });
-document.querySelector('#next-week').addEventListener('click', () => { currentWeek = addDays(currentWeek, 7); load().catch((error) => showToast(error.message)); });
-publishButton.addEventListener('click', publish);
-assignmentForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  formError.textContent = '';
-  const data = new FormData(assignmentForm);
+function onSubmit(selector, action) {
+  const form = $(selector);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('button:not([type="button"])');
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await action(form); }
+    catch (error) {
+      const status = form.querySelector('[role="alert"],[role="status"]');
+      if (status) status.textContent = error.message;
+      else toast(error.message);
+    } finally { button.disabled = false; }
+  });
+}
+
+onSubmit('#login-form', async (form) => {
+  const result = await request('/api/session', 'POST', formValues(form));
+  form.reset();
+  form.querySelector('p').textContent = '';
+  await showSession(result.user);
+});
+onSubmit('#activate-form', async (form) => {
+  await request('/api/activate', 'POST', formValues(form));
+  form.reset();
+  form.querySelector('p').textContent = 'Cuenta activada. Ya puedes iniciar sesión.';
+});
+
+$('#logout').addEventListener('click', async () => {
+  try { await request('/api/session', 'DELETE'); await showSession(null); }
+  catch (error) { toast(error.message); }
+});
+$('#profile-select').addEventListener('change', async (event) => {
+  event.target.disabled = true;
   try {
-    await request('/api/assignments', { method: 'POST', body: JSON.stringify({ employeeId: employeeSelect.value, date: document.querySelector('#assignment-date').value, shiftType: data.get('shiftType') }) });
-    dialog.close();
+    const result = await request('/api/session', 'POST', { userId: event.target.value });
+    await showSession(result.user);
+  } catch (error) { toast(error.message); }
+  finally { event.target.disabled = false; }
+});
+for (const [selector, offset] of [['#previous-week', -7], ['#next-week', 7]]) {
+  $(selector).addEventListener('click', async () => {
+    currentWeek = addDays(currentWeek, offset);
+    try { await load(); } catch (error) {
+      if (schedule) currentWeek = schedule.weekStart;
+      toast(error.message);
+    }
+  });
+}
+
+$('#publish-button').addEventListener('click', async () => {
+  const button = $('#publish-button');
+  button.disabled = true;
+  try {
+    await request('/api/schedules/publish', 'POST', { weekStart: schedule.weekStart, revision: schedule.revision });
     await load();
-    showToast('Turno guardado en el borrador.');
-  } catch (error) { formError.textContent = error.message; }
+    toast('Semana publicada.');
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+});
+
+function setTemplateTimes() {
+  const template = schedule.shifts[$('#shift-type').value];
+  $('#shift-start').value = template?.start ?? '';
+  $('#shift-end').value = template?.end ?? '';
+}
+$('#shift-type').addEventListener('change', setTemplateTimes);
+$('#schedule-content').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-edit],button[data-employee]');
+  if (!button) return;
+  activeAssignment = schedule.assignments.find((shift) => shift.id === button.dataset.edit) ?? null;
+  const employeeId = activeAssignment?.employeeId ?? button.dataset.employee;
+  $('#employee-select').innerHTML = schedule.employees.filter((member) => member.active || member.id === employeeId)
+    .map((member) => '<option value="' + text(member.id) + '">' + text(member.name) + '</option>').join('');
+  $('#shift-type').innerHTML = Object.entries(schedule.shifts)
+    .map(([key, template]) => '<option value="' + key + '">' + text(template.label) + '</option>').join('');
+  $('#employee-select').value = employeeId;
+  $('#assignment-date').value = activeAssignment?.date ?? button.dataset.date;
+  $('#shift-type').value = activeAssignment?.shiftType ?? 'manana';
+  $('#dialog-title').textContent = activeAssignment ? 'Editar turno' : 'Añadir turno';
+  $('#dialog-date').textContent = '';
+  $('#remove-assignment').hidden = !activeAssignment;
+  $('#form-error').textContent = '';
+  setTemplateTimes();
+  if (activeAssignment) {
+    $('#shift-start').value = activeAssignment.start;
+    $('#shift-end').value = activeAssignment.end;
+  }
+  $('#assignment-dialog').showModal();
+});
+
+onSubmit('#assignment-form', async () => {
+  const id = activeAssignment?.id;
+  await request('/api/assignments' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', {
+    employeeId: $('#employee-select').value, date: $('#assignment-date').value, shiftType: $('#shift-type').value,
+    start: $('#shift-start').value, end: $('#shift-end').value, version: activeAssignment?.version
+  });
+  $('#assignment-dialog').close();
+  await load();
+  toast('Turno guardado en el borrador.');
+});
+
+$('#remove-assignment').addEventListener('click', async (event) => {
+  if (!activeAssignment || !window.confirm('¿Quitar este turno del borrador?')) return;
+  event.target.disabled = true;
+  try {
+    await request('/api/assignments/' + activeAssignment.id, 'DELETE', { version: activeAssignment.version });
+    $('#assignment-dialog').close();
+    await load();
+    toast('Turno eliminado del borrador.');
+  } catch (error) { $('#form-error').textContent = error.message; }
+  finally { event.target.disabled = false; }
+});
+
+function editEmployee(employee) {
+  activeEmployee = employee ?? null;
+  const form = $('#employee-form');
+  form.elements.name.value = employee?.name ?? '';
+  form.elements.role.value = employee?.role ?? '';
+  form.elements.active.checked = employee ? Boolean(employee.active) : true;
+  form.querySelector('p').textContent = '';
+  $('#invite-form').hidden = settings.demo || !employee?.active;
+  $('#invite-form').reset();
+  $('#invite-form p').textContent = '';
+}
+
+async function loadTeam() {
+  const { employees } = await request('/api/employees');
+  $('#employee-list').replaceChildren(...employees.map((employee) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = employee.name + ' · ' + employee.role + (employee.active ? '' : ' · Inactivo');
+    button.addEventListener('click', () => editEmployee(employee));
+    item.append(button);
+    return item;
+  }));
+}
+
+$('#open-team').addEventListener('click', async () => {
+  try { await loadTeam(); editEmployee(); $('#team-dialog').showModal(); }
+  catch (error) { toast(error.message); }
+});
+$('#new-employee').addEventListener('click', () => editEmployee());
+onSubmit('#employee-form', async (form) => {
+  const id = activeEmployee?.id;
+  const data = { name: form.elements.name.value, role: form.elements.role.value, active: form.elements.active.checked };
+  const result = await request('/api/employees' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', data);
+  editEmployee(result.employee);
+  await loadTeam();
+  await load();
+});
+onSubmit('#invite-form', async (form) => {
+  const { code, login } = await request('/api/employees/' + activeEmployee.id + '/invite', 'POST', formValues(form));
+  form.querySelector('p').textContent = 'Comparte en privado con ' + activeEmployee.name + ': usuario ' + login + ' · código ' + code + ' · vence en 24 horas.';
+});
+$('#team-dialog').addEventListener('close', () => { $('#invite-form p').textContent = ''; });
+
+const auditLabels = {
+  'assignment.created': 'Turno asignado', 'assignment.updated': 'Turno editado', 'assignment.removed': 'Turno quitado',
+  'schedule.published': 'Semana publicada', 'employee.created': 'Persona agregada',
+  'employee.updated': 'Ficha actualizada', 'employee.invited': 'Invitación generada', 'account.bot_linked': 'WhatsApp vinculado'
+};
+$('#open-audit').addEventListener('click', async () => {
+  try {
+    const { entries } = await request('/api/audit');
+    $('#audit-list').replaceChildren(...entries.map((entry) => {
+      const item = document.createElement('li');
+      const when = new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' })
+        .format(new Date(entry.createdAt));
+      const details = [entry.payload.before, entry.payload.after].filter(Boolean)
+        .map((row) => row.date ? row.date + ' ' + row.start + '–' + row.end : row.name)
+        .filter(Boolean).join(' → ');
+      item.textContent = when + ' · ' + (auditLabels[entry.action] ?? entry.action) +
+        (entry.payload.source === 'whatsapp' ? ' · WhatsApp' : '') + (details ? ' · ' + details : '');
+      return item;
+    }));
+    $('#audit-dialog').showModal();
+  } catch (error) { toast(error.message); }
+});
+
+function appendChat(label, content) {
+  const item = document.createElement('p');
+  const title = document.createElement('strong');
+  title.textContent = label;
+  item.append(title, document.createTextNode(content));
+  $('#chat-log').append(item);
+  $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+}
+$('#open-assistant').addEventListener('click', () => $('#assistant-dialog').showModal());
+onSubmit('#chat-form', async (form) => {
+  const input = form.elements.text.value.trim();
+  if (!input) return;
+  appendChat('Tú', input);
+  form.reset();
+  try {
+    const reply = await request('/api/assistant', 'POST', { text: input });
+    appendChat('Asistente', reply.text);
+    if (/^confirmar /i.test(input)) await load();
+  } catch (error) { appendChat('Asistente', error.message); }
+});
+$('#link-whatsapp').addEventListener('click', async () => {
+  try {
+    const { code } = await request('/api/messaging/link', 'POST');
+    $('#whatsapp-code').textContent = 'VINCULAR ' + code;
+    $('#whatsapp-link').hidden = false;
+  } catch (error) { toast(error.message); }
+});
+$('#hide-whatsapp').addEventListener('click', () => {
+  $('#whatsapp-link').hidden = true;
+  $('#whatsapp-code').textContent = '';
 });
 
 try {
-  await selectProfile();
+  settings = await request('/api/session');
+  let initial = settings.user;
+  if (settings.demo) {
+    $('#demo-control').hidden = false;
+    $('#profile-select').replaceChildren(...settings.profiles.map((profile) => new Option(profile.name, profile.id)));
+    $('#profile-select').value = initial?.id ?? 'user-owner';
+    if (!initial) initial = (await request('/api/session', 'POST', { userId: 'user-owner' })).user;
+  }
+  await showSession(initial);
 } catch (error) {
-  showToast(error.message);
+  $('#startup-error').textContent = error.message;
 }
-
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js').catch(() => {});

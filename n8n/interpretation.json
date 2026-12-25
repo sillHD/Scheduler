@@ -1,0 +1,92 @@
+{
+  "name": "Scheduler - Spanish intent via OpenRouter",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scheduler-interpret",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "763e46e7-672a-4f8f-8e45-881c0b386201",
+      "name": "Interpretation webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5c9bf514-4780-4db6-b0e0-318eee72bc04"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'deepseek/deepseek-v3.2', messages: $json.body.messages, tools: [{\"type\": \"function\", \"function\": {\"name\": \"preview_assign_shift\", \"description\": \"Interpret a request to assign a new shift.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"employee\": {\"type\": \"string\", \"description\": \"Full or partial name supplied by the user.\"}, \"date\": {\"type\": \"string\", \"description\": \"Current shift date or requested calendar day, as YYYY-MM-DD or Spanish relative date.\"}, \"shiftType\": {\"type\": \"string\", \"enum\": [\"manana\", \"tarde\", \"refuerzo\"]}, \"start\": {\"type\": \"string\", \"description\": \"Explicit and unambiguous new HH:mm start time.\"}, \"end\": {\"type\": \"string\", \"description\": \"Explicit and unambiguous new HH:mm end time.\"}, \"ambiguousTime\": {\"type\": \"boolean\", \"description\": \"True if an explicitly requested hour is ambiguous.\"}}, \"additionalProperties\": false}}}, {\"type\": \"function\", \"function\": {\"name\": \"preview_change_shift\", \"description\": \"Interpret changes to an existing shift.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"employee\": {\"type\": \"string\", \"description\": \"Full or partial name supplied by the user.\"}, \"date\": {\"type\": \"string\", \"description\": \"Current shift date or requested calendar day, as YYYY-MM-DD or Spanish relative date.\"}, \"newDate\": {\"type\": \"string\", \"description\": \"Destination date when moving a shift.\"}, \"shiftType\": {\"type\": \"string\", \"enum\": [\"manana\", \"tarde\", \"refuerzo\"]}, \"start\": {\"type\": \"string\", \"description\": \"Explicit and unambiguous new HH:mm start time.\"}, \"end\": {\"type\": \"string\", \"description\": \"Explicit and unambiguous new HH:mm end time.\"}, \"selectionTime\": {\"type\": \"string\", \"description\": \"Existing HH:mm start when choosing among several assignments.\"}, \"ambiguousTime\": {\"type\": \"boolean\", \"description\": \"True if an explicitly requested hour is ambiguous.\"}}, \"additionalProperties\": false}}}, {\"type\": \"function\", \"function\": {\"name\": \"preview_remove_shift\", \"description\": \"Interpret a request to remove an existing shift.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"employee\": {\"type\": \"string\", \"description\": \"Full or partial name supplied by the user.\"}, \"date\": {\"type\": \"string\", \"description\": \"Current shift date or requested calendar day, as YYYY-MM-DD or Spanish relative date.\"}, \"selectionTime\": {\"type\": \"string\", \"description\": \"Existing HH:mm start when choosing among several assignments.\"}}, \"additionalProperties\": false}}}, {\"type\": \"function\", \"function\": {\"name\": \"query_schedule\", \"description\": \"Interpret a request to read a schedule.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"employee\": {\"type\": \"string\", \"description\": \"Full or partial name supplied by the user.\"}, \"date\": {\"type\": \"string\", \"description\": \"Current shift date or requested calendar day, as YYYY-MM-DD or Spanish relative date.\"}}, \"additionalProperties\": false}}}, {\"type\": \"function\", \"function\": {\"name\": \"clarify_intent\", \"description\": \"Use when the requested action is unclear.\", \"parameters\": {\"type\": \"object\", \"properties\": {}, \"additionalProperties\": false}}}], tool_choice: 'required', provider: { require_parameters: true }, temperature: 0, max_tokens: 800 }) }}",
+        "options": {
+          "timeout": 11000
+        }
+      },
+      "id": "b0041527-cf17-4c7c-8a9b-674cb8e226e4",
+      "name": "Interpret with DeepSeek",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => { const calls = $json.choices[0].message.tool_calls; if (!Array.isArray(calls) || calls.length !== 1) return {}; const call = calls[0].function; const actions = { preview_assign_shift: 'create', preview_change_shift: 'change', preview_remove_shift: 'remove', query_schedule: 'query', clarify_intent: null }; return { ...JSON.parse(call.arguments), action: Object.hasOwn(actions, call.name) ? actions[call.name] : null }; })() }}",
+        "options": {}
+      },
+      "id": "1ed67cf6-d7e5-4a5a-be96-da17f5f3bc6a",
+      "name": "Return intent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Interpretation webhook": {
+      "main": [
+        [
+          {
+            "node": "Interpret with DeepSeek",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpret with DeepSeek": {
+      "main": [
+        [
+          {
+            "node": "Return intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "active": false,
+  "pinData": {}
+}

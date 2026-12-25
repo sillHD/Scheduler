@@ -1,52 +1,41 @@
 # Architecture and Data Model
 
-## Decision
+The server uses Node.js built-in HTTP and SQLite. The PWA uses browser APIs, a responsive layout and a service worker. The stack keeps local setup small and supports a single persistent app instance. A deployment that needs multiple writers or multiple app replicas should first move the shared storage and operation coordination to infrastructure designed for that topology.
 
-The first vertical slice uses Node.js 24 built-in HTTP and SQLite APIs and a small browser client with no build step or third-party runtime dependencies. SQLite makes the demo persistent and lets the browser and future messaging agent share one backend. The current local demo is single-process; production concurrency, authentication, backups, and deployment requirements need a separate review.
+```mermaid
+flowchart LR
+    PWA[Spanish PWA] --> API[Node HTTP API]
+    WA[WhatsApp Cloud API] --> Hook[Signed webhook]
+    Hook --> Chat[Assistant]
+    API --> Chat
+    Chat --> N8N[n8n interpretation webhook]
+    N8N --> DS[DeepSeek via OpenRouter]
+    API --> S[Scheduling service]
+    Chat --> S
+    S --> DB[(SQLite)]
+```
 
-The HTTP API is the boundary for permission checks and business rules. The browser does not connect directly to SQLite. Future n8n workflows will call the same operations through a secured service interface; the model will only select a tool and provide validated arguments.
+## Storage
 
-## Components
+| Records | Purpose |
+| --- | --- |
+| `employees`, `users`, `credentials`, `sessions` | Employee records, role binding, scrypt password hashes and expiring session token digests |
+| `schedules`, `assignments` | Monday week state and editable intervals. Assignments carry optimistic versions. Weeks carry revisions |
+| `published_assignments` | Atomic publication snapshots scoped to the authenticated employee |
+| `audit_log` | Actor, source, timestamps and before/after payloads |
+| `grants`, `bot_identities` | Expiring, single-use activation and messaging link grants and provider identity bindings |
+| `conversations`, `confirmations` | Short clarification context, pending operation, expected state and stored result |
+| `message_receipts`, `whatsapp_deliveries` | Replayed incoming message protection and WhatsApp reply delivery state |
+| `migrations` | Applied schema changes and one-time fictional seeding |
 
-1. PWA client: Spanish responsive interface, schedule navigation, assignment dialog, and employee view.
-2. Node HTTP server: static PWA shell, cookie sessions for local demo users, JSON API, and validation.
-3. SQLite database: employees, schedules, assignments, users, sessions, and audit records.
-4. Planned agent adapter: n8n receives Spanish messages, calls DeepSeek through OpenRouter for interpretation, then invokes shared API operations. Provider adapters remain independent of scheduling logic.
-5. Planned messaging adapter: Telegram or WhatsApp; provider choice is intentionally pending.
+The first database migration retains existing assignments and copies any previously published schedules into snapshots. The demo and real account modes use separate database files by default. A legacy fictional database is rejected in real-account mode.
 
-## Data model
+SQLite uses WAL mode, foreign keys and a write transaction for each schedule mutation, publication and confirmation. The interval rule is `existing.start < proposed.end && proposed.start < existing.end`. Role checks and validation are shared by browser and bot. Week revisions detect any schedule change since a preview. Assignment versions prevent stale edits. An audit write occurs in the same transaction as the related mutation.
 
-| Table | Purpose | Key fields |
-| --- | --- | --- |
-| `employees` | Active bakery team members | `id`, `name`, `role`, `initials`, `color`, `active` |
-| `users` | Authenticated identities and role binding | `id`, `role`, nullable `employee_id` |
-| `sessions` | Local demo session tokens | `token`, `user_id`, `expires_at` |
-| `schedules` | Weekly publication state | `week_start`, `status`, `published_at` |
-| `assignments` | Individual work blocks | `id`, `week_start`, `employee_id`, `work_date`, `shift_type`, `starts_at`, `ends_at` |
-| `audit_log` | Append-only operation history | `actor_id`, `action`, `assignment_id`, JSON `payload`, `created_at` |
+The app stores civil dates and `HH:mm` in the bakery timezone. The next shift query scans future published shifts independently of the week selected in the UI. The service worker caches only static files. Authentication and scheduling responses stay out of the cache.
 
-Dates are stored as ISO calendar dates and times as `HH:mm` wall-clock values in `America/Bogota`. The current local demo does not store UTC instants because bakery shifts are local civil times. A future multi-timezone version would need an explicit timezone per bakery.
+## External boundaries
 
-## Permission boundary
+Meta webhook verification uses its challenge token and validates the HMAC over the original request bytes. Incoming WhatsApp senders resolve through a database identity binding. Web users resolve through the session cookie. A deployment uses an HTTPS origin for secure cookies and origin checks.
 
-- A session resolves to a server-side user record.
-- Owner-only routes call backend role checks before mutation or employee listing.
-- Employee schedule queries filter by the authenticated user’s linked employee ID and return no draft assignments.
-- The profile switcher is deliberately a development convenience; it is not production authentication.
-- No model-generated SQL is accepted or executed.
-
-## Key invariants and planned changes
-
-- One schedule row exists per Monday-starting week.
-- Publishing is an explicit operation. Creating an assignment in a published week returns that week to draft.
-- Shift template values are copied into an assignment at creation time. Later template changes must not retroactively change assignments.
-- Planned overlap validation uses interval comparison `existing.start < proposed.end && proposed.start < existing.end`.
-- Planned confirmed operations will use a unique idempotency key and an assignment version / expected state to reject stale confirmation.
-- App and bot must call the same operation implementation, including audit and validation.
-
-## Trade-offs and risks
-
-- Built-in SQLite APIs reduce setup and dependency surface but require Node 24 and are a local demonstration choice. A production deployment may move to PostgreSQL or managed SQLite after concurrency and hosting needs are known.
-- Cookie sessions are randomly generated and `HttpOnly` / `SameSite=Lax`, but the demo profile selector makes them unsuitable for real identity.
-- The first milestone supports standard template creation only; editing, deletion, custom hours, and complete overlap rules follow in milestone 2.
-- This product does not check local labor regulation.
+n8n executes the OpenRouter request and returns structured intent. Scheduler owns tools that read and write business data. n8n and the model have no database access. They cannot select the actor, confirm a write, or execute SQL. The application sends the request text and bounded conversation context to the model through n8n when configured.

@@ -8,7 +8,6 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/layout.css">
     <title>Miga · Turnos</title>
   </head>
   <body>
@@ -18,20 +17,36 @@
           <span class="brand-mark" aria-hidden="true">m</span>
           <span><strong>miga</strong><small>TURNOS DE EQUIPO</small></span>
         </a>
-        <div class="account-control">
+        <div class="account-control" id="demo-control" hidden>
           <span class="account-caption">VISTA DE DEMOSTRACIÓN</span>
           <label class="sr-only" for="profile-select">Cambiar perfil</label>
           <select id="profile-select" aria-label="Cambiar perfil de demostración">
-            <option value="user-owner">Administración · María</option>
-            <option value="user-emp-laura">Laura Torres</option>
-            <option value="user-emp-carlos">Carlos Ramírez</option>
-            <option value="user-emp-pedro">Pedro Salas</option>
-            <option value="user-emp-valentina">Valentina Ruiz</option>
           </select>
         </div>
+        <button id="logout" class="secondary" hidden>Cerrar sesión</button>
       </header>
 
-      <main id="main" tabindex="-1">
+      <section id="access-panel" class="access-panel" hidden>
+        <form id="login-form">
+          <h1>Iniciar sesión</h1>
+          <label>Usuario<input name="login" autocomplete="username" required></label>
+          <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="primary-button">Entrar</button>
+          <p role="alert"></p>
+        </form>
+        <details>
+          <summary>Activar mi cuenta</summary>
+          <form id="activate-form">
+            <label>Código de activación<input name="code" required autocomplete="off"></label>
+            <label>Nueva contraseña<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+            <button class="primary-button">Activar cuenta</button>
+            <p role="status"></p>
+          </form>
+        </details>
+      </section>
+      <p id="startup-error" role="alert"></p>
+
+      <main id="main" tabindex="-1" hidden>
         <section class="page-heading" aria-labelledby="page-title">
           <div>
             <p class="eyebrow" id="greeting">HORARIO DEL EQUIPO</p>
@@ -58,28 +73,74 @@
           <div class="section-heading"><div><h2 id="schedule-title">Turnos por persona</h2><p>Toca un espacio libre para asignar un turno.</p></div><span class="timezone-note">Hora de Bogotá · UTC−5</span></div>
           <div id="schedule-content" aria-live="polite"></div>
         </section>
+        <nav class="tools" aria-label="Herramientas">
+          <button class="secondary" id="open-team" hidden>Equipo</button>
+          <button class="secondary" id="open-audit" hidden>Historial</button>
+          <button class="secondary" id="open-assistant" hidden>Asistente</button>
+          <button class="secondary" id="link-whatsapp" hidden>Vincular WhatsApp</button>
+        </nav>
+        <section id="whatsapp-link" class="panel" hidden aria-live="polite">
+          <p>Envía este mensaje al número de WhatsApp de la panadería. El código vence en 10 minutos.</p>
+          <code id="whatsapp-code"></code>
+          <button type="button" class="secondary" id="hide-whatsapp">Ocultar código</button>
+        </section>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </main>
 
-      <footer><span>miga turnos</span><span>Una semana clara para todo el equipo.</span></footer>
+
     </div>
 
     <dialog id="assignment-dialog" aria-labelledby="dialog-title">
       <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="Cerrar" value="cancel">×</button></form>
-      <p class="eyebrow">NUEVA ASIGNACIÓN</p>
       <h2 id="dialog-title">Añadir un turno</h2>
       <p class="dialog-date" id="dialog-date"></p>
       <form id="assignment-form">
-        <input type="hidden" id="assignment-date">
+        <label>Fecha<input type="date" id="assignment-date" required></label>
         <label for="employee-select">Persona</label>
         <select id="employee-select" required></select>
-        <fieldset class="shift-options"><legend>Tipo de turno</legend>
-          <label class="shift-option"><input type="radio" name="shiftType" value="manana" checked><span><b>Mañana</b><small>07:00–14:00</small></span></label>
-          <label class="shift-option"><input type="radio" name="shiftType" value="tarde"><span><b>Tarde</b><small>14:00–22:00</small></span></label>
-          <label class="shift-option"><input type="radio" name="shiftType" value="refuerzo"><span><b>Refuerzo</b><small>16:00–22:00</small></span></label>
-        </fieldset>
+        <label>Plantilla<select id="shift-type"></select></label>
+        <div class="time-fields">
+          <label>Entrada<input id="shift-start" type="time" required></label>
+          <label>Salida<input id="shift-end" type="time" required></label>
+        </div>
         <p class="inline-error" id="form-error" role="alert"></p>
-        <button class="primary-button form-submit" type="submit">Guardar turno</button>
+        <div class="actions">
+          <button class="primary-button form-submit" type="submit">Guardar turno</button>
+          <button class="danger" id="remove-assignment" type="button" hidden>Quitar turno</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="team-dialog" aria-labelledby="team-title">
+      <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="Cerrar">×</button></form>
+      <h2 id="team-title">Equipo</h2>
+      <ul id="employee-list" class="management-list"></ul>
+      <form id="employee-form">
+        <label>Nombre<input name="name" maxlength="80" required></label>
+        <label>Cargo<input name="role" maxlength="60" required></label>
+        <label id="active-label"><input name="active" type="checkbox" checked> Cuenta activa</label>
+        <div class="actions"><button class="primary-button">Guardar persona</button><button class="secondary" type="button" id="new-employee">Nueva persona</button></div>
+        <p role="alert"></p>
+      </form>
+      <form id="invite-form" hidden>
+        <label>Usuario para iniciar sesión<input name="login" maxlength="100" required></label>
+        <button class="secondary">Generar código de activación</button>
+        <p role="status"></p>
+      </form>
+    </dialog>
+    <dialog id="audit-dialog" aria-labelledby="audit-title">
+      <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="Cerrar">×</button></form>
+      <h2 id="audit-title">Historial de cambios</h2>
+      <ol id="audit-list" class="management-list"></ol>
+    </dialog>
+    <dialog id="assistant-dialog" aria-labelledby="assistant-title">
+      <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="Cerrar">×</button></form>
+      <h2 id="assistant-title">Asistente de turnos</h2>
+      <p id="mock-caption">Demostración local con intérprete simulado.</p>
+      <div id="chat-log" role="log" aria-live="polite"></div>
+      <form id="chat-form">
+        <label for="chat-input">Mensaje</label>
+        <input id="chat-input" name="text" placeholder="¿Quién trabaja el domingo?" maxlength="800" required>
+        <button class="primary-button">Enviar</button>
       </form>
     </dialog>
     <script type="module" src="/app.js"></script>
