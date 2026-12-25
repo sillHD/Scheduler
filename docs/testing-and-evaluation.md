@@ -11,7 +11,8 @@ Run `npm test` with Node.js 24. The suite starts the real HTTP handler against i
 | Confirmation | Exact preview, ambiguity questions, explicit scoped confirmation, stale and expired rejection, and one write on replay |
 | WhatsApp | Mocked outbound sender with signed webhook events. Covers challenge, invalid signature, identity linking, event replay and shared audit/database |
 | Migration | A milestone 1 SQLite database upgrades twice without losing or duplicating the published shift |
-| n8n | Mock HTTP workflow with secret header and structured response. Confirms extra model fields cannot authorize or write |
+| n8n adapter | Mock HTTP workflow with secret header and structured response. Confirms extra model fields cannot authorize or write |
+| Workflow expressions | Evaluate the exported tool request and response expressions with a Spanish fixture. The selected tool, rather than any action inside its arguments, determines the intent |
 
 Chromium was checked at 320 and 1280 pixels. The browser checks covered layout without horizontal overflow, assigning and editing a shift, publishing, switching to the employee view, adding a team member, local chat, serving PWA icons and registering the service worker. The production Docker image built successfully and started as a non-root user. A container smoke check loaded the page and verified the secure session cookie under production settings.
 

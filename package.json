@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "dev": "node --env-file-if-exists=.env --watch server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:n8n": "node scripts/check-n8n.mjs"
   },
   "engines": { "node": ">=24" }
 }

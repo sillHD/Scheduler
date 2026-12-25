@@ -17,6 +17,10 @@ Open [localhost:3000](http://localhost:3000). In the demo, choose Administració
 npm test
 ```
 
+## Local n8n stack
+
+Run `docker compose up --build -d` to start the fictional Scheduler demo and n8n on localhost. See the [local stack instructions](docs/setup-and-deployment.md#run-scheduler-and-n8n-with-docker-compose) for connecting them and testing the workflow.
+
 ## Status
 
 - **Implemented and tested locally.** Weekly draft and publication snapshots, shift edits and removal, custom hours, overlap checks, totals, employee management, invited accounts, role enforcement, audit history, and PWA shell.

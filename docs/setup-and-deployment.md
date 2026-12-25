@@ -6,6 +6,28 @@ Use Node.js 24+, copy `.env.example` to `.env`, then run `npm start`. Demo mode 
 
 To exercise authentic login on localhost, set `APP_MODE=local`, `OWNER_LOGIN` and `OWNER_PASSWORD` (at least 12 characters). This mode uses a separate `data/accounts.sqlite` by default. The owner credentials bootstrap the first owner only. Use Equipo to create an employee and generate their one-use activation code. Share the code and username privately. The employee sets their password via Activar mi cuenta. Generating an invitation for an existing login also supports account recovery. Completing activation revokes that account's sessions and WhatsApp links.
 
+## Run Scheduler and n8n with Docker Compose
+
+Use Docker with the Compose plugin. From the repository root:
+
+```sh
+docker compose up --build -d
+docker compose ps
+```
+
+Open Scheduler at [localhost:3000](http://localhost:3000) and the n8n editor at [localhost:5678](http://localhost:5678). Create the n8n owner account in the editor on first use. Both services bind to loopback on the host and persist their data in separate volumes. This stack uses fictional Scheduler profiles. It is designed for local development and does not receive external WhatsApp callbacks. Use `docker compose down` to stop it and keep the volumes.
+
+When the n8n workflow is active, copy `.env.example` to `.env.local-stack` and set the two Scheduler variables below. Store the OpenRouter key directly in n8n's credential store. The n8n webhook secret is a different value.
+
+```dotenv
+N8N_WEBHOOK_URL=http://n8n:5678/webhook/scheduler-interpret
+N8N_WEBHOOK_SECRET=
+```
+
+Apply the settings with `docker compose --env-file .env.local-stack up -d scheduler`. Inside the Scheduler container, `n8n` is the Compose service name. If Scheduler runs with `npm start` on the host, use `http://localhost:5678/webhook/scheduler-interpret` instead. Keep `.env.local-stack` and all live credential values out of Git. Optional Compose overrides include `SCHEDULER_PORT`, `N8N_PORT` and `N8N_VERSION`.
+
+On Linux, `npm run check:n8n` runs an isolated integration check on the n8n image using the actual workflow and a local OpenRouter fixture. It creates temporary fixture credentials and deletes the temporary container and data when done. To use an existing n8n executable on the same machine, set `SCHEDULER_N8N_BIN` to its path.
+
 ## Connect n8n and OpenRouter
 
 1. Import [the workflow](../n8n/interpretation.json) in n8n.

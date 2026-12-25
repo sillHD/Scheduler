@@ -1,7 +1,10 @@
 node_modules/
 data/
 .env
+.env.*
+!.env.example
 .DS_Store
 coverage/
 
 test/.database-*/
+test/.n8n-*/
